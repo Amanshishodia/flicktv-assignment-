@@ -19,6 +19,9 @@ class MoneyScreen extends StatefulWidget {
 
 class _MoneyScreenState extends State<MoneyScreen>
     with TickerProviderStateMixin {
+  // Key to locate the wallet widget on screen so we can position confetti around it
+  final GlobalKey _walletKey = GlobalKey();
+
   late AnimationController _walletController;
   late AnimationController _textController;
   late AnimationController _moneyTextController;
@@ -99,6 +102,13 @@ class _MoneyScreenState extends State<MoneyScreen>
         curve: const Interval(0.0, 0.3, curve: Curves.easeIn),
       ),
     );
+
+    // When wallet animation completes, show the triangle confetti around it
+    _walletController.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _onWalletArrived();
+      }
+    });
 
     // Slower text fade/slide
     _textController = AnimationController(
@@ -285,21 +295,104 @@ class _MoneyScreenState extends State<MoneyScreen>
     });
   }
 
-  void _onAddMoneyTap(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    setState(() {
-      _showConfetti = true;
-      _generateConfetti(size);
-    });
-    _walletBounceController.forward(from: 0);
-    _confettiController.repeat();
+  // Called once wallet animation completes; finds wallet position and emits confetti in a triangle
+  void _onWalletArrived() {
+    if (!mounted) return;
 
-    Future.delayed(const Duration(milliseconds: 2800), () {
-      if (mounted) {
-        _confettiController.stop();
-        setState(() => _showConfetti = false);
-      }
+    // Ensure layout is complete so we can read the RenderBox
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _walletKey.currentContext;
+      if (ctx == null) return;
+      final renderBox = ctx.findRenderObject() as RenderBox?;
+      if (renderBox == null || !renderBox.hasSize) return;
+
+      final topLeft = renderBox.localToGlobal(Offset.zero);
+      final size = renderBox.size;
+      final center = topLeft + Offset(size.width / 2, size.height / 2);
+
+      // Start a small bounce and emit triangle confetti around the wallet
+      _walletBounceController.forward(from: 0);
+      setState(() {
+        _showConfetti = true;
+      });
+      _generateTriangleConfetti(center, max(size.width, size.height) * 1.6);
+      _confettiController.repeat();
+
+      // Stop confetti after a while
+      Future.delayed(const Duration(milliseconds: 2800), () {
+        if (mounted) {
+          _confettiController.stop();
+          setState(() => _showConfetti = false);
+        }
+      });
     });
+  }
+
+  // Generate confetti pieces positioned along the edges of a triangle around [center].
+  void _generateTriangleConfetti(Offset center, double radius) {
+    _confettiPieces.clear();
+    // Triangle vertices (equilateral, pointing up)
+    final a = center + Offset(0, -radius / 1.2);
+    final b = center + Offset(radius * 0.9, radius / 2.2);
+    final c = center + Offset(-radius * 0.9, radius / 2.2);
+
+    final colors = [
+      Colors.red,
+      Colors.blue,
+      Colors.green,
+      Colors.yellow,
+      Colors.pink,
+      Colors.cyan,
+      Colors.orange,
+      Colors.purple,
+    ];
+
+    // Place pieces along the three edges
+    int piecesPerEdge = 26; // total ~78 pieces
+    for (int i = 0; i < piecesPerEdge; i++) {
+      double t = i / (piecesPerEdge - 1);
+      // edge AB
+      final pAB = Offset.lerp(a, b, t)!;
+      _confettiPieces.add(ConfettiPiece(
+        x: pAB.dx + (_random.nextDouble() - 0.5) * 6,
+        y: pAB.dy + (_random.nextDouble() - 0.5) * 6,
+        vx: (_random.nextDouble() - 0.5) * 8,
+        vy: -(_random.nextDouble() * 10 + 2),
+        rotation: _random.nextDouble() * 2 * pi,
+        rotationSpeed: (_random.nextDouble() - 0.5) * 0.3,
+        color: colors[_random.nextInt(colors.length)],
+        width: _random.nextDouble() * 10 + 6,
+        height: _random.nextDouble() * 6 + 3,
+      ));
+
+      // edge BC
+      final pBC = Offset.lerp(b, c, t)!;
+      _confettiPieces.add(ConfettiPiece(
+        x: pBC.dx + (_random.nextDouble() - 0.5) * 6,
+        y: pBC.dy + (_random.nextDouble() - 0.5) * 6,
+        vx: (_random.nextDouble() - 0.5) * 8,
+        vy: -(_random.nextDouble() * 10 + 2),
+        rotation: _random.nextDouble() * 2 * pi,
+        rotationSpeed: (_random.nextDouble() - 0.5) * 0.3,
+        color: colors[_random.nextInt(colors.length)],
+        width: _random.nextDouble() * 10 + 6,
+        height: _random.nextDouble() * 6 + 3,
+      ));
+
+      // edge CA
+      final pCA = Offset.lerp(c, a, t)!;
+      _confettiPieces.add(ConfettiPiece(
+        x: pCA.dx + (_random.nextDouble() - 0.5) * 6,
+        y: pCA.dy + (_random.nextDouble() - 0.5) * 6,
+        vx: (_random.nextDouble() - 0.5) * 8,
+        vy: -(_random.nextDouble() * 10 + 2),
+        rotation: _random.nextDouble() * 2 * pi,
+        rotationSpeed: (_random.nextDouble() - 0.5) * 0.3,
+        color: colors[_random.nextInt(colors.length)],
+        width: _random.nextDouble() * 10 + 6,
+        height: _random.nextDouble() * 6 + 3,
+      ));
+    }
   }
 
   @override
@@ -412,7 +505,7 @@ class _MoneyScreenState extends State<MoneyScreen>
                                 ),
                               );
                             },
-                            child: const WalletIcon(),
+                            child: WalletIcon(key: _walletKey),
                           ),
                           const SizedBox(height: 20),
                           FadeTransition(
@@ -494,7 +587,7 @@ class _MoneyScreenState extends State<MoneyScreen>
                             child: SlideTransition(
                               position: _bottomSlide,
                               child: AddMoneyButton(
-                                onTap: () => _onAddMoneyTap(context),
+                                onTap: (){},
                               ),
                             ),
                           ),
@@ -545,4 +638,3 @@ class _MoneyScreenState extends State<MoneyScreen>
     );
   }
 }
-
